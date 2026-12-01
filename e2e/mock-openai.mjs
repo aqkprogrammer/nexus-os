@@ -39,6 +39,7 @@ const STRUCTURED = {
           output: "Monday: deep work on the agent engine\nTuesday: product review",
           impact: "Keeps the week on track",
           priority: "High",
+          tasks: ["Block Monday morning"],
         },
   goal_plan: () => ({
     milestones: ["Pick a training plan", "Run three times a week", "Complete a 10 km run", "Race day"],

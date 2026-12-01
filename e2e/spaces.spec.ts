@@ -68,6 +68,7 @@ test("an invited person joins, plans together, and their role is respected", asy
   expect(add.status()).toBe(403);
 
   await page.getByRole("button", { name: "Remove Sam" }).click();
+  await expect(page.getByText("Sam removed")).toBeVisible();
   expect((await sam.context.request.get(`/api/spaces/${spaceId}/items`)).status()).toBe(404);
   await sam.context.close();
 });

@@ -1,3 +1,4 @@
+import { aiFetch } from "./ai-client";
 import { buildContext } from "./chat-context";
 import type { ChatEvent, ChatToolCall } from "./chat-tools";
 import { companionReply } from "./companion";
@@ -40,12 +41,7 @@ async function streamLive(signal: AbortSignal, onText: (delta: string) => void, 
     .slice(-MAX_HISTORY)
     .map((m) => ({ role: m.role, text: m.text.slice(0, MAX_INPUT_CHARS) }));
 
-  const res = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, context: buildContext(s) }),
-    signal,
-  });
+  const res = await aiFetch("/api/chat", { messages, context: buildContext(s) }, signal);
 
   if (res.status === 503 || res.status === 404) return false;
   if (res.status === 401) throw new ChatError("You've been signed out. Sign in again to keep chatting.");

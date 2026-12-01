@@ -247,6 +247,8 @@ export interface ActionItem {
   impact: string;
   /** The work an agent actually produced, when AI is on. */
   result?: string;
+  /** Tasks that approving it adds to Today. */
+  tasks?: string[];
 }
 
 export const ACTION_ICONS: Record<ActionIcon, LucideIcon> = {
@@ -686,8 +688,9 @@ export const SEED_NOTICES: Notice[] = [
 
 /* Privacy */
 
-export type Permission = "read" | "write" | "send" | "spend";
-export const PERMISSIONS: Permission[] = ["read", "write", "send", "spend"];
+/** Agents can't send or spend anything, so there is nothing to grant beyond these two. */
+export type Permission = "read" | "write";
+export const PERMISSIONS: Permission[] = ["read", "write"];
 
 export const SEED_PERMISSIONS: Record<AgentId, Permission[]> = {
   guardian: ["read"],
@@ -695,7 +698,7 @@ export const SEED_PERMISSIONS: Record<AgentId, Permission[]> = {
   researcher: ["read"],
   money: ["read"],
   creator: ["read", "write"],
-  relationship: ["read", "write", "send"],
+  relationship: ["read", "write"],
   home: ["read", "write"],
   career: ["read", "write"],
   wellness: ["read"],
@@ -707,7 +710,6 @@ export const AUDIT_LOG = [
   { who: "Money", what: "Read bank statement summary", at: "32 min ago" },
   { who: "Creator", what: "Wrote a draft to Action Center", at: "1 hr ago" },
   { who: "Researcher", what: "Read 3 notes tagged Work", at: "3 hr ago" },
-  { who: "You", what: "Changed auto-delete to 90 days", at: "Yesterday" },
 ];
 
 /* Roadmap */

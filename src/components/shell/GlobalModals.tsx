@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Mascot } from "@/components/Mascot";
 import { Btn, Modal } from "@/components/ui";
 import { ACTION_ICONS, AGENTS, agentById, type AgentId } from "@/lib/data";
+import { approvalEffect } from "@/lib/approval";
 import { useLiveStats } from "@/lib/stats";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -65,7 +66,7 @@ function LaunchModal() {
         </div>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-fg-3">
-            {!online ? "Agents are paused. Turn AI Online back on to launch." : safeMode ? "Safe Mode: the result waits for your approval." : "Auto Mode: the agent finishes without approval."}
+            {!online ? "Agents are paused. Turn Agents back on to launch." : safeMode ? "Safe Mode: the result waits for your approval." : "Auto Mode: finished work is saved without approval."}
           </span>
           <Btn type="submit" tone="rose" disabled={!task.trim() || !online}>
             <Rocket className="size-4" /> Launch {def.name}
@@ -82,6 +83,7 @@ function ReviewModal() {
   const setUi = useStore((s) => s.setUi);
   const resolve = useStore((s) => s.resolveAction);
   const snooze = useStore((s) => s.snoozeAction);
+  const permissions = useStore((s) => s.permissions);
   const close = () => setUi({ reviewing: null });
   const Icon = item ? ACTION_ICONS[item.icon] : Sparkles;
 
@@ -120,6 +122,17 @@ function ReviewModal() {
           <div className="nx-tile mt-3 flex items-center gap-2 px-3 py-2 text-[0.8125rem] text-fg">
             <Sparkles className="size-4 text-nx-amber" /> {item.impact}
           </div>
+          {!!item.tasks?.length && (
+            <div className="mt-3">
+              <h3 className="text-xs font-semibold text-fg-2">Tasks it suggests</h3>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[0.8125rem] text-fg">
+                {item.tasks.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="mt-3 text-xs leading-5 text-fg-3">{approvalEffect(item, permissions[item.agent].includes("write"))}</p>
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <Btn tone="ghost" onClick={() => snooze(item.id)}>
               <Clock className="size-4" /> Snooze

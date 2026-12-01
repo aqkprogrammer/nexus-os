@@ -9,7 +9,7 @@ import { AreaChart } from "@/components/charts";
 import { Mascot } from "@/components/Mascot";
 import { Btn, Card, Check3, CountUp, Ring } from "@/components/ui";
 import { ACTION_ICONS, goalProgress, RANGES, type RangeKey } from "@/lib/data";
-import { rangeLabel, useLiveStats } from "@/lib/stats";
+import { rangeLabel, SAVED_NOTE, useLiveStats } from "@/lib/stats";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -148,6 +148,7 @@ const count = (v: number) => Math.round(v).toLocaleString("en-US");
 
 export function AnalyticsOverview() {
   const [range, setRange] = useState<RangeKey>("week");
+  const sample = useStore((s) => s.sample);
   const d = useLiveStats(range);
   const up = (d.focusDelta ?? 0) >= 0;
   const tip = useCallback((v: number) => `${v.toFixed(1)} hrs`, []);
@@ -176,9 +177,11 @@ export function AnalyticsOverview() {
           <dd className="text-fg-3">{d.tasksNote}</dd>
         </div>
         <div>
-          <dt className="text-fg-2">Time Saved</dt>
+          <dt className="text-fg-2">Est. Time Saved</dt>
           <dd className="text-[0.8125rem] leading-4.5 font-semibold text-fg">{d.saved}</dd>
-          <dd className="text-fg-3">Auto-saved</dd>
+          <dd className="truncate text-fg-3" title={SAVED_NOTE}>
+            {sample ? "Sample figure" : "20 min per approval"}
+          </dd>
         </div>
       </dl>
       <div className="pt-1.5">

@@ -70,7 +70,10 @@ const workflowRuns = (workflows: Workflow[]) => workflows.reduce((sum, w) => sum
 const agentRuns = (runs: AgentRun[]) => runs.filter((r) => r.status === "done").length;
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0);
 const DONE_KINDS: ActivityKind[] = ["task", "milestone", "approved"];
-const SAVED_BY_KIND: Partial<Record<ActivityKind, number>> = { approved: MINUTES_SAVED.approval, agent: MINUTES_SAVED.agentRun, workflow: MINUTES_SAVED.workflowRun };
+/** A real account's estimate counts only agent work the user approved. */
+const SAVED_BY_KIND: Partial<Record<ActivityKind, number>> = { approved: MINUTES_SAVED.approval };
+/** Said wherever the figure is shown, because it's an assumption and not something that was measured. */
+export const SAVED_NOTE = `Estimate: ${MINUTES_SAVED.approval} min per approved result`;
 const completion = (goals: Goal[]) => (goals.length ? Math.round(goals.reduce((sum, g) => sum + goalProgress(g), 0) / goals.length) : 0);
 
 export function formatMinutes(total: number) {

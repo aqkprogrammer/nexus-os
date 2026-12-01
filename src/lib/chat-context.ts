@@ -1,14 +1,15 @@
 import { agentById, DAYS, goalProgress } from "./data";
 import { liveStats } from "./stats";
+import { aiPolicy, limitContext } from "./privacy";
 import type { Store } from "./store";
 import { memoryAge, weekdayIndex } from "./utils";
 
 const MAX_MEMORIES = 40;
 
-/** A compact snapshot of the workspace. Until there's a database, the browser owns this data. */
+/** A compact snapshot of the workspace, with only what the privacy settings let AI see. The server checks again. */
 export function buildContext(s: Store, now = new Date()) {
   const week = liveStats(s, "week");
-  return {
+  const context = {
     user: { name: s.profile.name, tone: s.profile.companionTone },
     now: {
       date: now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }),
@@ -37,7 +38,7 @@ export function buildContext(s: Store, now = new Date()) {
     memories: [...s.memories]
       .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || memoryAge(a) - memoryAge(b))
       .slice(0, MAX_MEMORIES)
-      .map((m) => ({ title: m.title, detail: m.detail, area: m.area, type: m.type })),
+      .map((m) => ({ title: m.title, detail: m.detail, area: m.area, type: m.type, pinned: !!m.pinned })),
     ideas: s.ideas.map((i) => i.title),
     routines: s.habits.map((h) => ({ title: h.title, streakDays: h.streak, doneThisWeek: h.week.filter(Boolean).length })),
     workflows: s.workflows.map((w) => ({ name: w.name, trigger: w.trigger, active: w.enabled })),
@@ -46,4 +47,5 @@ export function buildContext(s: Store, now = new Date()) {
     unreadEmail: (s.google?.mail ?? []).slice(0, 8).map((m) => ({ from: m.from, subject: m.subject })),
     thisWeek: { focusHours: week.focus, tasksDone: week.tasks, timeSaved: week.saved, focusChangePercent: week.focusDelta },
   };
+  return limitContext(context, aiPolicy(s));
 }

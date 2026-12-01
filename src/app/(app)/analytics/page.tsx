@@ -6,7 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import { AreaChart, Heatmap, Legend, StackedBars } from "@/components/charts";
 import { Card, CountUp, Page, Segmented, Stat } from "@/components/ui";
 import { ANALYTICS_INSIGHTS, AREA_COLORS, AREAS, DAYS, RANGES, type RangeKey } from "@/lib/data";
-import { checkinWeeks, hoursByDay, rangeLabel, useLiveStats } from "@/lib/stats";
+import { checkinWeeks, hoursByDay, rangeLabel, SAVED_NOTE, useLiveStats } from "@/lib/stats";
 import { useStore } from "@/lib/store";
 
 const RANGE_KEYS = Object.keys(RANGES) as RangeKey[];
@@ -46,7 +46,7 @@ export default function AnalyticsPage() {
       <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Focus time" value={<CountUp to={d.focus} format={hours} />} note={d.focusDelta === null ? "No earlier period to compare yet" : `${d.focusDelta >= 0 ? "Up" : "Down"} ${Math.abs(d.focusDelta)}% vs ${d.compare}`} />
         <Stat label="Tasks done" value={<CountUp to={d.tasks} format={whole} />} note={d.tasksNote} delay={0.05} />
-        <Stat label="Time saved by agents" value={d.saved} note="Automations and agent runs" delay={0.1} />
+        <Stat label="Est. time saved" value={d.saved} note={sample ? "Sample figure" : SAVED_NOTE} delay={0.1} />
         <Stat label="Plan completion" value={<CountUp to={d.completion} format={percent} />} note={`Across ${goals.length} active goals`} delay={0.15} />
       </div>
 

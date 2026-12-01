@@ -31,6 +31,14 @@ test.describe("signed out", () => {
     await expect(page.getByRole("button", { name: "Sign in", exact: true }).last()).toBeVisible();
   });
 
+  test("the home address shows visitors the landing page", async ({ page }) => {
+    await page.goto("/");
+    await expect(page).toHaveURL(`${ORIGIN}/`);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("You decide");
+    await page.getByRole("link", { name: "Sign in" }).first().click();
+    await expect(page).toHaveURL(/login/);
+  });
+
   test("a forged session cookie still can't load a workspace", async ({ context, page }) => {
     await context.addCookies([{ name: "better-auth.session_token", value: "forged", url: ORIGIN }]);
     await page.goto("/");

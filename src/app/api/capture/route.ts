@@ -1,4 +1,5 @@
 import { aiRequest, askJson } from "@/lib/ai";
+import { audit } from "@/lib/audit";
 import { CAPTURE_KINDS, type Capture } from "@/lib/capture";
 import { AREAS, DAYS } from "@/lib/data";
 
@@ -20,13 +21,14 @@ const SCHEMA = {
 
 /** Sorts a quick note into a task, memory, event or idea. Without a key, the client sorts it itself. */
 export async function POST(req: Request) {
-  const { error, spend } = await aiRequest(req, "capture", 20);
+  const { user, error, spend } = await aiRequest(req, "capture", 20);
   if (error) return error;
 
   const { text, today } = ((await req.json().catch(() => null)) ?? {}) as { text?: unknown; today?: unknown };
   if (typeof text !== "string" || !text.trim() || text.length > MAX_TEXT) return Response.json({ error: "invalid_request" }, { status: 400 });
   const limited = await spend();
   if (limited) return limited;
+  await audit(user.id, "Quick capture", "read one note to sort it");
   const day = Number.isInteger(today) && (today as number) >= 0 && (today as number) <= 6 ? (today as number) : 0;
 
   try {

@@ -1,5 +1,6 @@
 import type { ResponseInputItem } from "openai/resources/responses/responses";
-import { askJson } from "@/lib/ai";
+import { askJson, policyFor } from "@/lib/ai";
+import { audit } from "@/lib/audit";
 import { spendAi } from "@/lib/billing";
 import { currentUser } from "@/lib/auth";
 import { MEMORY_AREAS, type MemoryArea } from "@/lib/data";
@@ -81,7 +82,9 @@ export async function POST(req: Request) {
   const bytes = Buffer.from(await file.arrayBuffer());
   const name = file.name.slice(0, 200) || "file";
   // Reading a file counts toward the plan's AI allowance. Past it, the file is still kept.
-  const canRead = !!process.env.OPENAI_API_KEY && (await spendAi(user.id));
+  const { privateMode } = await policyFor(user.id);
+  const canRead = !!process.env.OPENAI_API_KEY && !privateMode && (await spendAi(user.id));
+  if (canRead) await audit(user.id, "File reader", `read the file "${name}"`);
   const facts = await (canRead ? extract(kind, file.type, name, bytes) : Promise.resolve(null)).catch((e) => {
     console.error("File extraction failed:", e);
     return null;

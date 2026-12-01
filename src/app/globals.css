@@ -620,3 +620,37 @@ html[data-motion="off"] *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
 }
+
+/* Landing page. The app itself never scrolls the body, so this page scrolls on its own. */
+.nx-landing {
+  height: 100dvh;
+  overflow: hidden auto;
+  scroll-behavior: smooth;
+  isolation: isolate;
+}
+
+/* The app is sized for a 1920px screen. A page people read needs a steady text size instead. */
+html:has(.nx-landing) {
+  font-size: 16px;
+}
+
+.nx-rise {
+  animation: rise 0.6s ease-out both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-landing {
+    scroll-behavior: auto;
+  }
+
+  .nx-rise {
+    animation: none;
+  }
+}

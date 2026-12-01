@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Bar, Btn, Card, enter, Modal, Page, Pill, Stat } from "@/components/ui";
 import { AGENTS, agentById, RUN_STEPS, type AgentDef } from "@/lib/data";
-import { useLiveStats } from "@/lib/stats";
+import { SAVED_NOTE, useLiveStats } from "@/lib/stats";
 import { useStore, type AgentRun } from "@/lib/store";
 import { cn, timeAgo } from "@/lib/utils";
 
@@ -36,7 +36,8 @@ function RunRow({ run }: { run: AgentRun }) {
 export default function AgentsPage() {
   const runs = useStore((s) => s.runs);
   // Only the sample comes with a history of earlier runs.
-  const baseRuns: Record<string, number> = useStore((s) => s.sample) ? BASE_RUNS : {};
+  const sample = useStore((s) => s.sample);
+  const baseRuns: Record<string, number> = sample ? BASE_RUNS : {};
   const pending = useStore((s) => s.actions.length);
   const permissions = useStore((s) => s.permissions);
   const setUi = useStore((s) => s.setUi);
@@ -51,7 +52,7 @@ export default function AgentsPage() {
   return (
     <Page
       title="AI Agents"
-      subtitle="Your team of specialists. They execute tasks autonomously and ask before anything sensitive."
+      subtitle="Specialists that draft, plan and research. They can't send, buy or book anything."
       actions={
         <Btn tone="rose" onClick={() => setUi({ launch: { open: true } })}>
           <Rocket className="size-4" /> Launch an Agent
@@ -62,7 +63,7 @@ export default function AgentsPage() {
         <Stat label="Working now" value={running.length} note={running.length ? "Live below" : "All agents ready"} />
         <Stat label="Total runs" value={totalRuns.toLocaleString("en-US")} note="Since you joined" delay={0.05} />
         <Stat label="Awaiting approval" value={pending} note={<Link href="/actions" className="text-nx-lilac hover:underline">Open Action Center</Link>} delay={0.1} />
-        <Stat label="Time saved" value={saved} note="This week" delay={0.15} />
+        <Stat label="Est. time saved" value={saved} note={sample ? "Sample figure" : SAVED_NOTE} delay={0.15} />
       </div>
 
       <div className="grid gap-3 2xl:grid-cols-[minmax(0,1fr)_24rem]">

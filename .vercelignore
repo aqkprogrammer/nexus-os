@@ -1,0 +1,12 @@
+# Never upload local secrets or build output. Vercel installs and builds from source.
+.env*
+!.env.example
+node_modules
+.next
+out
+src/generated
+test-results
+playwright-report
+.claude
+AGENTS.md
+docs

@@ -9,6 +9,9 @@ import { useStore } from "@/lib/store";
 import { cn, timeAgo } from "@/lib/utils";
 import { saveWorkspace } from "@/lib/workspace-sync";
 
+/** A privacy change is saved at once rather than with the next batch, so the server enforces it straight away. */
+const saveWorkspaceIfSignedIn = () => (useStore.getState().account ? saveWorkspace() : undefined);
+
 async function signOut() {
   await saveWorkspace();
   await authClient.signOut();
@@ -118,8 +121,8 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         <div className="hidden items-center gap-2.5 xl:flex">
           <StatusPill
             on={online}
-            label="AI Online"
-            offLabel="AI Paused"
+            label="Agents On"
+            offLabel="Agents Paused"
             onClick={() => {
               setPill("online", !online);
               toast(online ? "Agents paused" : "Agents back online", "info");
@@ -138,7 +141,8 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             offLabel="Private Off"
             onClick={() => {
               setPill("privateMode", !privateMode);
-              toast(privateMode ? "Private Mode off" : "Private Mode on", "info");
+              toast(privateMode ? "Private Mode off. AI is available again." : "Private Mode on. Nothing is sent to AI.", "info");
+              void saveWorkspaceIfSignedIn();
             }}
             className="border-line"
             icon={<LockKeyhole className="size-4 text-nx-amber" />}

@@ -3,6 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { ACTIVITY_KINDS, DAY_MS, type ActivityEntry, type ActivityKind } from "@/lib/activity";
 import { currentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { applyPatch } from "@/lib/merge";
 import { sameOrigin } from "@/lib/request";
 
 const MAX_BODY_CHARS = 1_000_000;
@@ -11,13 +12,19 @@ const HISTORY_DAYS = 120;
 /** The longest range is 13 weeks, compared with the 13 before it. */
 const HISTORY_WEEKS = 26;
 
+type Json = Record<string, unknown>;
+
 interface SaveRequest {
-  state: Prisma.InputJsonObject;
+  /** The whole workspace, or null when only the changes were sent. */
+  state: Json | null;
+  /** The values that changed, and what they changed from. */
+  change: { patch: Json; base: Json } | null;
   version: number;
   activity: { add: ActivityEntry[]; remove: string[] };
   focusWeek: { week: string; hours: number } | null;
 }
 
+const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const isText = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
 
 function validEntry(e: Partial<ActivityEntry>): e is ActivityEntry {
@@ -34,8 +41,9 @@ function validEntry(e: Partial<ActivityEntry>): e is ActivityEntry {
 
 function parseBody(text: string): SaveRequest | null {
   try {
-    const { state, version, activity, focusWeek } = JSON.parse(text) as Partial<SaveRequest>;
-    if (!state || typeof state !== "object" || Array.isArray(state)) return null;
+    const { state, patch, base, version, activity, focusWeek } = JSON.parse(text) as Partial<SaveRequest> & { patch?: unknown; base?: unknown };
+    const change = isObject(patch) && isObject(base) ? { patch, base } : null;
+    if (!isObject(state) && !change) return null;
     if (!Number.isInteger(version) || version! < 0) return null;
 
     const add = activity?.add ?? [];
@@ -44,7 +52,7 @@ function parseBody(text: string): SaveRequest | null {
     if (!add.every(validEntry) || !remove.every((k) => isText(k, 200))) return null;
 
     const week = focusWeek && /^\d{4}-\d{2}-\d{2}$/.test(focusWeek.week) && focusWeek.hours >= 0 && focusWeek.hours <= 168 ? focusWeek : null;
-    return { state, version: version!, activity: { add, remove }, focusWeek: week };
+    return { state: isObject(state) ? state : null, change, version: version!, activity: { add, remove }, focusWeek: week };
   } catch {
     return null;
   }
@@ -92,12 +100,27 @@ export async function PUT(req: Request) {
   const userId = user.id;
 
   const saved = await prisma.$transaction(async (tx) => {
-    // Only writes if the client saw the latest version, so a stale tab can't overwrite newer data.
-    const { count } =
-      body.version === 0
-        ? await tx.workspace.createMany({ data: [{ userId, state: body.state }], skipDuplicates: true })
-        : await tx.workspace.updateMany({ where: { userId, version: body.version }, data: { state: body.state, version: { increment: 1 } } });
-    if (count === 0) return false;
+    // Locked until this save finishes, so two saves at once are applied one after the other.
+    const [row] = await tx.$queryRaw<{ state: Json; version: number }[]>`SELECT state, version FROM workspace WHERE "userId" = ${userId} FOR UPDATE`;
+    let state: Json;
+    let version = 1;
+    if (body.change) {
+      if (!row) return null;
+      state = applyPatch(row.state, body.change.patch, body.change.base);
+      version = row.version + 1;
+      await tx.workspace.update({ where: { userId }, data: { state: state as Prisma.InputJsonObject, version } });
+    } else {
+      // A whole workspace only replaces the version it was based on, so it can't wipe out anything newer.
+      state = body.state!;
+      if (row ? row.version !== body.version : body.version !== 0) return null;
+      version = body.version + 1;
+      if (row) await tx.workspace.update({ where: { userId }, data: { state: state as Prisma.InputJsonObject, version } });
+      else {
+        const { count } = await tx.workspace.createMany({ data: [{ userId, state: state as Prisma.InputJsonObject }], skipDuplicates: true });
+        if (!count) return null;
+      }
+    }
+    const merged = !!row && row.version !== body.version;
 
     const { add, remove } = body.activity;
     if (remove.length) await tx.activity.deleteMany({ where: { userId, key: { in: remove } } });
@@ -111,21 +134,21 @@ export async function PUT(req: Request) {
       const { week, hours } = body.focusWeek;
       await tx.focusWeek.upsert({ where: { userId_week: { userId, week } }, create: { userId, week, hours }, update: { hours } });
     }
-    return true;
+    return { state, version, merged };
   });
 
   if (!saved) {
     const latest = await prisma.workspace.findUnique({ where: { userId } });
     return Response.json({ state: latest?.state ?? null, version: latest?.version ?? 0 }, { status: 409 });
   }
-  after(() => removeOrphanedUploads(userId, body.state));
-  return Response.json({ version: body.version + 1 });
+  after(() => removeOrphanedUploads(userId, saved.state));
+  return Response.json({ version: saved.version, ...(saved.merged && { state: saved.state }) });
 }
 
 /** A file outlives its memory by an hour, which covers undo and a save that hasn't landed yet. */
 const ORPHAN_GRACE_MS = 60 * 60_000;
 
-async function removeOrphanedUploads(userId: string, state: Prisma.InputJsonObject) {
+async function removeOrphanedUploads(userId: string, state: Json) {
   const memories = Array.isArray(state.memories) ? (state.memories as { fileId?: unknown }[]) : [];
   const kept = memories.map((m) => m?.fileId).filter((id): id is string => typeof id === "string");
   await prisma.upload.deleteMany({ where: { userId, id: { notIn: kept }, createdAt: { lt: new Date(Date.now() - ORPHAN_GRACE_MS) } } });

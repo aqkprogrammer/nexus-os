@@ -51,6 +51,7 @@ export function startReminders() {
       today = dayKey(now);
       store.startWeek();
       store.startDay();
+      store.pruneMemories();
     }
 
     const weekday = weekdayIndex(new Date(now));

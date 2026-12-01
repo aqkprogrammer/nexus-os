@@ -101,7 +101,7 @@ Sign-in uses email and password through [Better Auth](https://www.better-auth.co
 - **Sign-up is invite-only.** Only emails in `ALLOWED_EMAILS` can create an account, so a public deployment can't be used to spend your OpenAI credit.
 - **Each account has its own workspace.** It is saved to Postgres shortly after every change, and nothing personal stays in the browser.
 - **New accounts start empty.** Every figure comes from the account's own data, and nothing invented, like the sample's weather, rankings or history, is shown. Settings can load the sample data to explore, or clear the workspace again.
-- **Two open tabs can't silently overwrite each other.** A save from an out-of-date tab is refused, and that tab reloads the newer workspace and says so.
+- **Two tabs or devices keep each other's changes.** A page sends only what it changed, and the server merges it with anything saved since, even if the page has already closed. If both changed the very same value, the later save wins.
 - **Activity is dated.** Finished tasks, approvals, routine check-ins and agent runs are recorded, so Life Analytics shows real weeks, months and quarters.
 - **Settings has full account control.** Change your email or password, see and sign out other devices, export everything, or delete the account.
 - **Password reset and email confirmation** work once email is set up.
@@ -113,7 +113,7 @@ The API routes check the session on every request. `src/proxy.ts` only redirects
 Add your key to `OPENAI_API_KEY` in `.env.local`, then restart `npm run dev`. That turns on:
 
 - **Chat.** Replies stream from OpenAI, use your workspace and memories that match the question, and can add tasks, save memories, schedule events, create goals and launch agents.
-- **Agents.** An agent does the task and leaves the actual result, a draft, plan or list, in Action Center for your approval.
+- **Agents.** An agent does the task and leaves the result, a draft, plan or list, for your approval. Approving saves it to AI Brain and adds its suggested tasks to Today. Nothing is sent to anyone, and agents can't send, buy or book.
 - **Goal plans.** New goals get milestones written for that goal and your calendar.
 - **Quick capture.** Press C anywhere to jot a note. AI sorts it into a task, memory, event or idea.
 - **File reading.** Receipts, PDFs and images uploaded to AI Brain become memories of what's in them.
@@ -125,6 +125,19 @@ Without a key, each of these says so and falls back: demo chat replies, agent pr
 
 **Cost control:** every AI request needs a signed-in user, is rate limited per user and has capped sizes. With billing set up, each plan also has a daily AI allowance (`FREE_AI_DAILY`, `PRO_AI_DAILY`). Set a monthly spend limit in your OpenAI account before deploying.
 
+## Privacy controls
+
+Each one is enforced on the server (`src/lib/privacy.ts`), and changes are saved at once.
+
+- **Private Mode** stops every AI request.
+- **Memories AI can use:** all, pinned only, or none. Embeddings of memories it may no longer use are removed after the next chat message or search.
+- **Google data in AI** is off by default.
+- **Auto delete** is off by default. `/api/cron/cleanup` runs daily, so it also covers people who don't open the app.
+- **Agent permissions:** read gives an agent your data, and write lets its approved work change your workspace.
+- **Audit log:** every AI request, export and automatic deletion, kept for a year.
+
+"Estimated time saved" is an assumption of 20 minutes per approved result.
+
 ## Other services
 
 | Feature | Set up | Without it |
@@ -134,7 +147,7 @@ Without a key, each of these says so and falls back: demo chat replies, agent pr
 | Google Calendar and Gmail, read only | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | Automation Hub says Google isn't set up |
 | Billing | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_PRO` and `STRIPE_WEBHOOK_SECRET` | Everyone has unlimited use |
 
-- **Summaries** go out at 7 AM in each person's time zone, and the weekly review on Sunday at 6 PM. They only go to confirmed email addresses, and Settings turns them off.
+- **Summaries** only go to confirmed email addresses, and Settings turns them off. With `SUMMARY_SCHEDULE=hourly` and the job run every hour, each brief arrives at 7 AM in the person's time zone and the weekly review on Sunday at 6 PM. With `daily`, everything goes out on one run a day, which is what `vercel.json` sets up for Vercel's free plan.
 - **Gmail is a restricted scope.** Until Google verifies your app, up to 100 test users can connect it.
 - **Push** only sends to the push services of Google, Mozilla, Apple and Microsoft, so the server can't be pointed at other addresses.
 - **Uploads** are stored in Postgres, up to 4 MB each and 200 MB per account. Only images, PDFs and text files are accepted, and they always download as attachments.
@@ -146,7 +159,7 @@ Create a space for family or a team, then invite people by email as editors or v
 
 ## Deployment
 
-**Full app:** deploy to a Node host such as Vercel with a hosted Postgres database that has pgvector. Set the variables from `.env.example` in the host's settings, with `BETTER_AUTH_URL` set to the deployed address, and run `npm run db:deploy` against that database. `vercel.json` runs the summary job every hour, which needs a Vercel plan that allows hourly crons. Never commit secrets.
+**Full app:** runs on Vercel, which deploys every push to `main` from GitHub. The database is Neon Postgres with pgvector, and both run in Singapore (`regions` in `vercel.json`) so they're close together. To run it elsewhere, use any Node host with a hosted Postgres database that has pgvector. Set the variables from `.env.example` in the host's settings, with `BETTER_AUTH_URL` set to the deployed address, and run `npm run db:deploy` against that database. `vercel.json` runs the summary job once a day, at 01:30 UTC, so set `SUMMARY_SCHEDULE=daily` there. On a plan with hourly jobs, change the schedule to `0 * * * *` and use `hourly`. Never commit secrets.
 
 **Demo:** every push to `main` runs `.github/workflows/deploy.yml`, which tests the app, then publishes a static build to GitHub Pages. Setting `PAGES_BASE_PATH` selects that build and leaves out the API and login. Setting `SITE_URL` makes the link preview image use a full URL.
 
@@ -159,11 +172,12 @@ Create a space for family or a team, then invite people by email as editors or v
 | `/agents` | AI Agents | Ten agents that do real work with AI, live step-by-step runs |
 | `/planner` | Life Planner | Repeating tasks, week calendar with Google events and reminders, routines |
 | `/analytics` | Life Analytics | Weeks, months and quarters from dated activity, heatmap, table view |
-| `/automations` | Automation Hub | Workflow runner, flow diagram, Google connection, templates |
+| `/automations` | Automation Hub | Google connection, plus workflow drafts with a step preview (they don't run yet) |
 | `/goals` | Goal Intelligence | AI-written plans, milestones, scheduling into today |
 | `/spaces` | Shared Spaces | Shared goals and calendar, invitations, editor and viewer roles |
 | `/actions` | Actions | Approve, decline, snooze, bulk approve, history |
-| `/privacy` | Privacy Vault | Vault controls, permission matrix, full export, erase |
+| `/privacy` | Privacy Vault | Enforced AI controls and permissions, audit log, full export, erase |
+| `/` or `/welcome` | Landing page | What signed-out visitors see at the home address |
 | `/settings` | Settings | Profile, account, devices, push, plan and billing, roadmap |
 
 ## Project layout
@@ -198,7 +212,7 @@ Most of the product is real now. What's still simulated is in one place each, so
 
 | Replace | With |
 | --- | --- |
-| `runWorkflow` in `src/lib/store.ts` | Redis queues that run workflows on a schedule |
+| The preview in Automation Hub, labelled as one | Redis queues that run workflows on a schedule |
 | Apps other than Google in Automation Hub | MCP connectors |
 | `launchAgent` in `src/lib/store.ts` | The LangGraph engine, for agents that take more than one step |
 

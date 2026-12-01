@@ -29,6 +29,7 @@ model User {
   aiUsage       AiUsage[]
   spaces        SpaceMember[]
   invitesSent   InviteCount[]
+  auditEvents   AuditEvent[]
   spacesOwned   Space[]
 
   @@map("user")
@@ -280,4 +281,17 @@ model InviteCount {
 
   @@id([userId, day])
   @@map("invite_count")
+}
+
+/// One use of the account's data: an AI request, an export or an automatic deletion.
+model AuditEvent {
+  id     String   @id @default(cuid())
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  who    String
+  what   String
+  at     DateTime @default(now())
+
+  @@index([userId, at])
+  @@map("audit_event")
 }

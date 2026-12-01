@@ -75,6 +75,7 @@ function ChatBody({ expanded }: { expanded: boolean }) {
   const scroller = useRef<HTMLDivElement>(null);
 
   const busy = status !== "idle";
+  const privateMode = useStore((s) => s.privateMode);
   const demo = isStaticDemo || mode === "demo";
   const lastLength = chat[chat.length - 1]?.text.length ?? 0;
 
@@ -99,7 +100,7 @@ function ChatBody({ expanded }: { expanded: boolean }) {
             <i>Nexus</i> OS
           </div>
           <div className="text-[0.6875rem] text-fg-2" title={demo ? "Replies come from built-in rules. Connect an OpenAI key for real AI." : undefined}>
-            {demo ? "Demo replies" : "Your AI Companion"}
+            {privateMode ? "Private Mode: built-in replies" : demo ? "Demo replies" : "Your AI Companion"}
           </div>
         </div>
         <div className="relative">

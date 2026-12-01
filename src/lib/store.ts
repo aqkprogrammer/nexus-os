@@ -37,6 +37,7 @@ import {
 import type { AgentResult } from "./agent-work";
 import type { GoogleState } from "./google-client";
 import { dateOfWeekday, dayKey, emptyHistory, weekKey, type ActivityEntry, type ActivityKind, type History } from "./activity";
+import { DEFAULT_PRIVACY, isExpired, readPermissions, readPrivacy, type Privacy } from "./privacy";
 import { isStaticDemo, uid } from "./utils";
 
 export interface ChatMessage {
@@ -82,12 +83,6 @@ interface Prefs {
   weeklyReview: boolean;
 }
 
-interface Privacy {
-  memoryAccess: "Only you" | "Family Circle";
-  dataSharing: boolean;
-  autoDelete: 30 | 90 | 365;
-}
-
 const SEED_CHAT: ChatMessage[] = [];
 const MAX_SAVED_MESSAGES = 60;
 const TOAST_MS = 3600;
@@ -119,8 +114,8 @@ const seed = () => ({
   permissions: SEED_PERMISSIONS,
   profile: { name: "Brandon", role: "Pro", companionTone: "Warm" } as Profile,
   prefs: { ambient: true, motion: true, emailDigest: true, pushAlerts: true, weeklyReview: true } as Prefs,
-  privacy: { memoryAccess: "Only you", dataSharing: false, autoDelete: 90 } as Privacy,
-  privateMode: true,
+  privacy: DEFAULT_PRIVACY,
+  privateMode: false,
   safeMode: true,
   online: true,
   tourDone: false,
@@ -183,6 +178,8 @@ export interface Store extends ReturnType<typeof seed> {
   removeMemory: (id: string) => void;
   togglePin: (id: string) => void;
   eraseMemories: () => void;
+  /** Deletes memories past the auto-delete period. */
+  pruneMemories: () => void;
 
   addIdea: (title: string, tag: string) => void;
   toggleIdea: (id: string) => void;
@@ -204,7 +201,6 @@ export interface Store extends ReturnType<typeof seed> {
 
   toggleApp: (id: AppId) => void;
   toggleWorkflow: (id: string) => void;
-  runWorkflow: (id: string) => void;
   addWorkflow: (w: Pick<Workflow, "name" | "trigger" | "steps">) => void;
 
   markNoticesRead: () => void;
@@ -303,6 +299,19 @@ export const useStore = create<Store>()(
         }));
       };
 
+      /**
+       * Does what approving an agent's work promises: saves it to AI Brain and adds its tasks to Today. Returns how to
+       * undo that, or null when there's no work to apply or the agent may not change the workspace.
+       */
+      const applyResult = (item: ActionItem) => {
+        if (item.result === undefined || !get().permissions[item.agent].includes("write")) return null;
+        const tasks: Priority[] = (item.tasks ?? []).map((title) => ({ id: uid(), title, done: false, due: dayKey(Date.now()) }));
+        const memory: Memory = { id: uid(), title: `${agentById(item.agent).name}: ${item.title}`, detail: item.result.slice(0, 2000), type: "note", area: "Work", daysAgo: 0, at: Date.now() };
+        set((s) => ({ priorities: [...s.priorities, ...tasks], memories: [memory, ...s.memories] }));
+        const added = new Set(tasks.map((t) => t.id));
+        return () => set((s) => ({ priorities: s.priorities.filter((p) => !added.has(p.id)), memories: s.memories.filter((m) => m.id !== memory.id) }));
+      };
+
       return {
         ...seed(),
 
@@ -358,8 +367,20 @@ export const useStore = create<Store>()(
             history: [record, ...s.history],
             reviewing: null,
           }));
-          log(outcome, `action:${record.id}`, item.title);
-          get().toast(outcome === "approved" ? `Approved: ${item.title}` : `Declined: ${item.title}`, outcome === "approved" ? "good" : "info");
+          // A preview or sample item has no work behind it, so deciding on it isn't counted as work done.
+          const key = `action:${record.id}`;
+          if (item.result !== undefined) log(outcome, key, item.title);
+          const undoWork = outcome === "approved" ? applyResult(item) : null;
+
+          const text = outcome === "declined" ? `Declined: ${item.title}` : undoWork ? `Approved and saved: ${item.title}` : `Approved: ${item.title}`;
+          get().toast(text, outcome === "approved" ? "good" : "info", {
+            label: "Undo",
+            run: () => {
+              undoWork?.();
+              if (item.result !== undefined) unlog(key);
+              set((s) => ({ actions: [item, ...s.actions], history: s.history.filter((h) => h.id !== record.id) }));
+            },
+          });
         },
         snoozeAction: (id) => {
           set((s) => {
@@ -387,6 +408,15 @@ export const useStore = create<Store>()(
           const erased = get().memories;
           set({ memories: [] });
           get().toast("All memories erased", "info", { label: "Undo", run: () => set({ memories: erased }) });
+        },
+
+        pruneMemories: () => {
+          const { retention } = get().privacy;
+          const expired = get().memories.filter((m) => isExpired(m, retention));
+          if (!expired.length) return;
+          const gone = new Set(expired.map((m) => m.id));
+          set((s) => ({ memories: s.memories.filter((m) => !gone.has(m.id)) }));
+          get().toast(`Auto delete removed ${expired.length} ${expired.length === 1 ? "memory" : "memories"} older than ${retention} days`, "info");
         },
 
         addIdea: (title, tag) =>
@@ -499,18 +529,9 @@ export const useStore = create<Store>()(
           };
 
           const finish = (result: AgentResult | null) => {
-            const safe = get().safeMode;
-            const notice: Notice = {
-              id: uid(),
-              title: `${def.name} finished`,
-              detail: safe ? "Result is waiting in Action Center." : task,
-              at: Date.now(),
-              read: false,
-              href: safe ? "/actions" : "/agents",
-            };
             const short = task.length > 34 ? `${task.slice(0, 32).trimEnd()}...` : task;
             const action: ActionItem = result
-              ? { id: uid(), title: short, icon: "draft", priority: result.priority, agent, summary: result.summary, impact: result.impact, result: result.output }
+              ? { id: uid(), title: short, icon: "draft", priority: result.priority, agent, summary: result.summary, impact: result.impact, result: result.output, tasks: result.tasks }
               : {
                   id: uid(),
                   title: short,
@@ -520,19 +541,28 @@ export const useStore = create<Store>()(
                   summary: `A preview of how ${def.name} would handle "${task}". Turn on AI to have agents do the work for real.`,
                   impact: "Prepared by your agent team",
                 };
+            // Auto Mode applies work without asking, but only real work from an agent allowed to change the workspace.
+            const auto = !get().safeMode && !!applyResult(action);
+            const notice: Notice = {
+              id: uid(),
+              title: `${def.name} finished`,
+              detail: auto ? "Saved to AI Brain without review, because Auto Mode is on." : "Result is waiting in Action Center.",
+              at: Date.now(),
+              read: false,
+              href: auto ? "/brain" : "/actions",
+            };
+            const record: ActionRecord = { id: uid(), title: short, outcome: "approved", agent, at: Date.now() };
             set((s) => ({
               runs: s.runs.map((r) => (r.id === id ? { ...r, status: "done" as const, step: RUN_STEPS.length } : r)),
               notices: [notice, ...s.notices],
-              actions: safe ? [action, ...s.actions] : s.actions,
-              history: safe
-                ? s.history
-                : [{ id: uid(), title: task, outcome: "approved" as const, agent, at: Date.now() }, ...s.history],
+              actions: auto ? s.actions : [action, ...s.actions],
+              history: auto ? [record, ...s.history] : s.history,
             }));
-            log("agent", `agent:${id}`, `${def.name}: ${task}`);
+            if (auto) log("approved", `action:${record.id}`, short);
+            if (result) log("agent", `agent:${id}`, `${def.name}: ${task}`);
             // The result shows here already. Push tells the user's phone and other devices.
             if (get().account) void import("./push-client").then((p) => p.notifyOtherDevices({ title: notice.title, body: notice.detail, url: notice.href ?? "/" }));
-            get().addMemory({ title: `${def.name}: ${task}`, detail: result ? result.output.slice(0, 300) : "Saved from an agent run.", type: "note", area: "Work" });
-            get().toast(safe ? `${def.name} sent a result for review` : `${def.name} finished: ${task}`);
+            get().toast(auto ? `${def.name} finished and saved: ${short}` : `${def.name} sent a result for review`);
           };
           setTimeout(() => tick(1), 1500);
         },
@@ -544,14 +574,6 @@ export const useStore = create<Store>()(
         toggleApp: (id) => set((s) => ({ apps: { ...s.apps, [id]: !s.apps[id] } })),
         toggleWorkflow: (id) =>
           set((s) => ({ workflows: s.workflows.map((w) => (w.id === id ? { ...w, enabled: !w.enabled } : w)) })),
-        runWorkflow: (id) => {
-          const item = get().workflows.find((w) => w.id === id);
-          if (!item) return;
-          set((s) => ({
-            workflows: s.workflows.map((w) => (w.id === id ? { ...w, runs: w.runs + 1, lastRun: Date.now() } : w)),
-          }));
-          log("workflow", `workflow:${id}:${uid()}`, item.name);
-        },
         addWorkflow: (w) =>
           set((s) => ({ workflows: [{ ...w, id: uid(), enabled: true, runs: 0, lastRun: "Never" }, ...s.workflows] })),
 
@@ -618,6 +640,10 @@ export const useStore = create<Store>()(
       skipHydration: true,
       storage: createJSONStorage(() => (isStaticDemo ? localStorage : noStorage)),
       partialize: savedState,
+      merge: (saved, current) => {
+        const state = (saved ?? {}) as Partial<Store>;
+        return { ...current, ...state, privacy: readPrivacy(state.privacy), permissions: readPermissions(state.permissions) };
+      },
     },
   ),
 );

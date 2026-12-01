@@ -84,10 +84,9 @@ function AccountAppSwitch({ id, name }: { id: AppId; name: string }) {
 export default function AutomationsPage() {
   const workflows = useStore((s) => s.workflows);
   const apps = useStore((s) => s.apps);
-  const online = useStore((s) => s.online);
   const toggleApp = useStore((s) => s.toggleApp);
   const toggleWorkflow = useStore((s) => s.toggleWorkflow);
-  const runWorkflow = useStore((s) => s.runWorkflow);
+  const sample = useStore((s) => s.sample);
   const addWorkflow = useStore((s) => s.addWorkflow);
   const toast = useStore((s) => s.toast);
   const account = useStore((s) => s.account);
@@ -113,10 +112,6 @@ export default function AutomationsPage() {
 
   const run = () => {
     if (!current || step !== null) return;
-    if (!online) {
-      toast("Agents are paused. Turn AI Online back on to run.", "warn");
-      return;
-    }
     const total = current.steps.length + 1;
     let i = 0;
     setStep(0);
@@ -125,9 +120,8 @@ export default function AutomationsPage() {
       if (i >= total) {
         if (timer.current) clearInterval(timer.current);
         setStep(null);
-        runWorkflow(current.id);
-        setLog((l) => [{ id: `${current.id}-${Date.now()}`, text: `${current.name} finished ${total - 1} steps` }, ...l].slice(0, 6));
-        toast(`${current.name} finished`);
+        setLog((l) => [{ id: `${current.id}-${Date.now()}`, text: `Previewed ${total - 1} steps. Nothing was changed.` }, ...l].slice(0, 6));
+        toast("Preview finished. Nothing was changed.", "info");
         return;
       }
       setStep(i);
@@ -137,7 +131,7 @@ export default function AutomationsPage() {
   return (
     <Page
       title="Automation Hub"
-      subtitle="Connect apps and automate workflows."
+      subtitle="Connect apps and design workflows."
       actions={
         <Btn tone="rose" onClick={() => setCreating(true)}>
           <Plus className="size-4" /> New workflow
@@ -145,14 +139,21 @@ export default function AutomationsPage() {
       }
     >
       <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Active workflows" value={`${active} of ${workflows.length}`} note="Running on schedule" />
-        <Stat label="Connected apps" value={`${connected} of ${APPS.length}`} note="Through MCP connectors" delay={0.05} />
-        <Stat label="Total runs" value={totalRuns.toLocaleString("en-US")} note="All time" delay={0.1} />
-        <Stat label="Time saved" value={saved} note="This week" delay={0.15} />
+        <Stat label={sample ? "Active workflows" : "Workflow drafts"} value={sample ? `${active} of ${workflows.length}` : workflows.length} note={sample ? "Sample data" : "Not running yet"} />
+        <Stat label="Connected apps" value={`${connected} of ${account ? GOOGLE_APPS.length : APPS.length}`} note={account ? "Gmail and Google Calendar" : "Sample data"} delay={0.05} />
+        {sample && (
+          <>
+            <Stat label="Total runs" value={totalRuns.toLocaleString("en-US")} note="Sample data" delay={0.1} />
+            <Stat label="Est. time saved" value={saved} note="Sample data" delay={0.15} />
+          </>
+        )}
       </div>
+      <p className="mb-3 rounded-xl border border-nx-amber/30 bg-nx-amber/8 px-4 py-2.5 text-[0.8125rem] text-fg-2">
+        Workflows are a preview. You can design one and watch its steps, but it doesn&apos;t run or change anything yet.
+      </p>
 
       <div className="grid gap-3 xl:grid-cols-[24rem_minmax(0,1fr)]">
-        <Card id="workflows" title="Workflows" subtitle="Select one to inspect or run it." className="scroll-mt-4">
+        <Card id="workflows" title="Workflows" subtitle="Select one to see its steps." className="scroll-mt-4">
           <ul className="space-y-1.5">
             {workflows.map((w) => (
               <li key={w.id} className={cn("nx-tile flex items-center gap-2.5 px-3 py-2", w.id === current?.id && "!border-nx-lilac !bg-nx-violet/15")}>
@@ -167,7 +168,7 @@ export default function AutomationsPage() {
                   <span className="block truncate text-sm text-fg">{w.name}</span>
                   <span className="block truncate text-xs text-fg-3">{w.trigger}</span>
                 </button>
-                <Toggle on={w.enabled} label={`${w.name} enabled`} onChange={() => toggleWorkflow(w.id)} />
+                {sample && <Toggle on={w.enabled} label={`${w.name} enabled`} onChange={() => toggleWorkflow(w.id)} />}
               </li>
             ))}
             {workflows.length === 0 && <li className="py-6 text-center text-sm text-fg-3">No workflows yet. Start one with New workflow.</li>}
@@ -179,15 +180,15 @@ export default function AutomationsPage() {
             title={current.name}
             subtitle={
               <span suppressHydrationWarning>
-                {current.runs} runs · Last run {timeAgo(current.lastRun)}
+                {sample ? `${current.runs} sample runs · Last run ${timeAgo(current.lastRun)}` : current.trigger}
               </span>
             }
             delay={0.08}
             right={
               <div className="flex items-center gap-2">
-                <Pill className={current.enabled ? "border-nx-green/40 text-nx-green" : "border-nx-amber/40 text-nx-amber"}>{current.enabled ? "Active" : "Idle"}</Pill>
+                <Pill className={sample && current.enabled ? "border-nx-green/40 text-nx-green" : "border-nx-amber/40 text-nx-amber"}>{!sample ? "Draft" : current.enabled ? "Active" : "Idle"}</Pill>
                 <Btn size="sm" tone="green" disabled={step !== null} onClick={run}>
-                  <Play className="size-3" /> {step !== null ? "Running" : "Run now"}
+                  <Play className="size-3" /> {step !== null ? "Previewing" : "Preview steps"}
                 </Btn>
               </div>
             }
@@ -196,7 +197,7 @@ export default function AutomationsPage() {
               <FlowDiagram workflow={current} step={step} />
             </div>
             <div className="border-t border-line/60 pt-2.5">
-              <h3 className="mb-1.5 text-xs font-semibold text-fg-2">Run log</h3>
+              <h3 className="mb-1.5 text-xs font-semibold text-fg-2">Preview log</h3>
               <ul className="space-y-1 text-xs text-fg-2">
                 <AnimatePresence initial={false}>
                   {log.map((l) => (
@@ -205,7 +206,7 @@ export default function AutomationsPage() {
                     </motion.li>
                   ))}
                 </AnimatePresence>
-                {log.length === 0 && <li className="text-fg-3">Press Run now to watch this workflow execute.</li>}
+                {log.length === 0 && <li className="text-fg-3">Press Preview steps to see what this workflow would do.</li>}
               </ul>
             </div>
           </Card>
@@ -243,7 +244,7 @@ export default function AutomationsPage() {
         </div>
       </section>
 
-      <Modal open={creating} onClose={() => setCreating(false)} title="New workflow" subtitle="Start from a template. Nexus handles the wiring.">
+      <Modal open={creating} onClose={() => setCreating(false)} title="New workflow" subtitle="Start from a template. It's saved as a draft.">
         <form
           className="mt-4 space-y-3"
           onSubmit={(e) => {
@@ -252,7 +253,7 @@ export default function AutomationsPage() {
             addWorkflow({ name: draft.name.trim(), ...WORKFLOW_TEMPLATES[draft.template] });
             setDraft({ name: "", template: 0 });
             setCreating(false);
-            toast("Workflow created");
+            toast("Workflow draft saved");
           }}
         >
           <label className="block text-xs text-fg-2">

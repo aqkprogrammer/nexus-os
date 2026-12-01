@@ -1,14 +1,35 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Download, Eye, Lock, Trash2, UsersRound } from "lucide-react";
-import { useState } from "react";
+import { CalendarDays, Download, Eye, Lock, Trash2, type LucideIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Btn, Card, Modal, Page, Toggle } from "@/components/ui";
-import { AGENTS, AUDIT_LOG, agentById, PERMISSIONS } from "@/lib/data";
+import { AGENTS, AUDIT_LOG, PERMISSIONS } from "@/lib/data";
+import { isExpired, type Privacy } from "@/lib/privacy";
 import { useStore } from "@/lib/store";
 import { cn, timeAgo } from "@/lib/utils";
+import { saveWorkspace } from "@/lib/workspace-sync";
 
-const PERMISSION_HELP = { read: "See your data", write: "Change drafts and notes", send: "Message others", spend: "Move money" };
+const PERMISSION_HELP = { read: "Give it your workspace data with a task", write: "Let its approved work save to AI Brain and add tasks" };
+
+interface LogEntry {
+  who: string;
+  what: string;
+  at: string | number;
+}
+
+function Control({ icon: Icon, color, title, note, children }: { icon: LucideIcon; color: string; title: string; note: string; children: ReactNode }) {
+  return (
+    <li className="flex items-center gap-3 py-2.5">
+      <Icon className={cn("size-5 shrink-0", color)} strokeWidth={1.7} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm">{title}</span>
+        <span className="block text-xs text-fg-3">{note}</span>
+      </span>
+      {children}
+    </li>
+  );
+}
 
 export default function PrivacyPage() {
   const privacy = useStore((s) => s.privacy);
@@ -19,14 +40,43 @@ export default function PrivacyPage() {
   const privateMode = useStore((s) => s.privateMode);
   const setPill = useStore((s) => s.setPill);
   const memories = useStore((s) => s.memories.length);
-  const sample = useStore((s) => s.sample);
-  const runs = useStore((s) => s.runs);
-  // The sample keeps its invented log. A real account only lists what its agents actually did.
-  const log = sample ? AUDIT_LOG : runs.map((r) => ({ who: agentById(r.agent).name, what: `ran "${r.task}"`, at: timeAgo(r.at) }));
+  const pruneMemories = useStore((s) => s.pruneMemories);
   const toast = useStore((s) => s.toast);
   const [confirming, setConfirming] = useState(false);
 
   const account = useStore((s) => s.account);
+  const [pendingRetention, setPendingRetention] = useState<{ days: Privacy["retention"]; count: number } | null>(null);
+
+  // The demo keeps its invented log. An account's log is what the server recorded.
+  const [log, setLog] = useState<LogEntry[] | null>(null);
+  useEffect(() => {
+    if (!account) return setLog(AUDIT_LOG);
+    let active = true;
+    fetch("/api/audit", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<{ events: LogEntry[] }>) : Promise.reject(new Error("Audit request failed"))))
+      .then(({ events }) => active && setLog(events))
+      .catch(() => active && setLog([]));
+    return () => {
+      active = false;
+    };
+  }, [account]);
+
+  /** Privacy changes are saved at once rather than with the next batch, so the server enforces them straight away. */
+  const saveNow = () => {
+    if (account) void saveWorkspace();
+  };
+
+  const setRetention = (days: Privacy["retention"]) => {
+    setPrivacy({ retention: days });
+    pruneMemories();
+    saveNow();
+  };
+
+  const chooseRetention = (days: Privacy["retention"]) => {
+    const count = useStore.getState().memories.filter((m) => isExpired(m, days)).length;
+    if (count) setPendingRetention({ days, count });
+    else setRetention(days);
+  };
 
   const exportData = () => {
     // A signed-in account downloads everything stored on the server, not just this page's copy.
@@ -51,49 +101,53 @@ export default function PrivacyPage() {
         <div className="min-w-0 space-y-3">
           <Card title="Vault Controls">
             <ul className="divide-y divide-line/50">
-              <li className="flex items-center gap-3 py-2.5">
-                <Eye className="size-5 shrink-0 text-nx-lilac" strokeWidth={1.7} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm">Private Mode</span>
-                  <span className="block text-xs text-fg-3">Process your data privately and never use it for training.</span>
-                </span>
-                <Toggle on={privateMode} label="Private Mode" onChange={(v) => setPill("privateMode", v)} />
-              </li>
-              <li className="flex items-center gap-3 py-2.5">
-                <Lock className="size-5 shrink-0 text-nx-green" strokeWidth={1.7} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm">Memory access</span>
-                  <span className="block text-xs text-fg-3">Who can see what Nexus remembers.</span>
-                </span>
-                <select aria-label="Memory access" value={privacy.memoryAccess} onChange={(e) => setPrivacy({ memoryAccess: e.target.value as typeof privacy.memoryAccess })} className="nx-input !w-36 !py-1.5">
-                  <option>Only you</option>
-                  <option>Family Circle</option>
+              <Control icon={Eye} color="text-nx-lilac" title="Private Mode" note="Nothing is sent to AI. Chat, agents, goal plans, search and capture use built-in rules instead.">
+                <Toggle
+                  on={privateMode}
+                  label="Private Mode"
+                  onChange={(v) => {
+                    setPill("privateMode", v);
+                    saveNow();
+                  }}
+                />
+              </Control>
+              <Control icon={Lock} color="text-nx-green" title="Memories AI can use" note="The only memories included in AI requests and AI search.">
+                <select
+                  aria-label="Memories AI can use"
+                  value={privacy.aiMemories}
+                  onChange={(e) => {
+                    setPrivacy({ aiMemories: e.target.value as Privacy["aiMemories"] });
+                    saveNow();
+                  }}
+                  className="nx-input !w-36 !py-1.5"
+                >
+                  <option value="all">All memories</option>
+                  <option value="pinned">Pinned only</option>
+                  <option value="none">None</option>
                 </select>
-              </li>
-              <li className="flex items-center gap-3 py-2.5">
-                <UsersRound className="size-5 shrink-0 text-[#c084fc]" strokeWidth={1.7} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm">Data sharing</span>
-                  <span className="block text-xs text-fg-3">Share selected context with your Family Circle.</span>
-                </span>
-                <Toggle on={privacy.dataSharing} label="Data sharing" onChange={(v) => setPrivacy({ dataSharing: v })} />
-              </li>
-              <li className="flex items-center gap-3 py-2.5">
-                <Trash2 className="size-5 shrink-0 text-nx-rose" strokeWidth={1.7} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm">Auto delete</span>
-                  <span className="block text-xs text-fg-3">Remove unpinned memories after this period.</span>
-                </span>
-                <select aria-label="Auto delete period" value={privacy.autoDelete} onChange={(e) => setPrivacy({ autoDelete: Number(e.target.value) as typeof privacy.autoDelete })} className="nx-input !w-36 !py-1.5">
+              </Control>
+              <Control icon={CalendarDays} color="text-[#c084fc]" title="Google data in AI" note="Include Google Calendar events and unread email subjects in AI requests.">
+                <Toggle
+                  on={privacy.aiGoogle}
+                  label="Google data in AI"
+                  onChange={(v) => {
+                    setPrivacy({ aiGoogle: v });
+                    saveNow();
+                  }}
+                />
+              </Control>
+              <Control icon={Trash2} color="text-nx-rose" title="Auto delete" note="Permanently delete unpinned memories, and their files, after this long.">
+                <select aria-label="Auto delete period" value={privacy.retention} onChange={(e) => chooseRetention(Number(e.target.value) as Privacy["retention"])} className="nx-input !w-36 !py-1.5">
+                  <option value={0}>Never</option>
                   <option value={30}>30 days</option>
                   <option value={90}>90 days</option>
                   <option value={365}>1 year</option>
                 </select>
-              </li>
+              </Control>
             </ul>
           </Card>
 
-          <Card title="Agent Permissions" subtitle="Each agent only gets what you grant here." delay={0.08}>
+          <Card title="Agent Permissions" subtitle="Read gives an agent your data. Write lets its approved work save. No agent can send or spend." delay={0.08}>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[30rem] text-sm">
                 <thead>
@@ -125,7 +179,10 @@ export default function PrivacyPage() {
                               role="checkbox"
                               aria-checked={on}
                               aria-label={`${a.name} can ${p}`}
-                              onClick={() => togglePermission(a.id, p)}
+                              onClick={() => {
+                                togglePermission(a.id, p);
+                                saveNow();
+                              }}
                               className={cn("mx-auto block size-5 cursor-pointer rounded-md border transition-colors", on ? "border-nx-lilac bg-gradient-to-b from-[#9d6bff] to-[#6d3fe0]" : "border-line bg-white/4 hover:border-nx-lilac")}
                             />
                           </td>
@@ -140,20 +197,20 @@ export default function PrivacyPage() {
         </div>
 
         <div className="space-y-3">
-          <Card title="Audit Log" subtitle="Every time anything touched your data." delay={0.12}>
+          <Card title="Audit Log" subtitle="Every AI request, export and automatic deletion." delay={0.12}>
             <ol className="space-y-2.5">
-              {log.map((l, i) => (
+              {(log ?? []).map((l, i) => (
                 <li key={i} className="flex gap-2.5 text-[0.8125rem]">
                   <span className="mt-1.5 size-2 shrink-0 rounded-full bg-nx-violet" />
                   <span className="min-w-0 flex-1">
                     <span className="text-fg">{l.who}</span> <span className="text-fg-2">{l.what}</span>
                     <span className="block text-[0.6875rem] text-fg-3" suppressHydrationWarning>
-                      {l.at}
+                      {timeAgo(l.at)}
                     </span>
                   </span>
                 </li>
               ))}
-              {log.length === 0 && <li className="text-[0.8125rem] text-fg-3">No agent has touched your data yet.</li>}
+              {log?.length === 0 && <li className="text-[0.8125rem] text-fg-3">No AI request has used your data yet.</li>}
             </ol>
           </Card>
 
@@ -183,6 +240,28 @@ export default function PrivacyPage() {
             }}
           >
             Erase memories
+          </Btn>
+        </div>
+      </Modal>
+
+      <Modal
+        open={!!pendingRetention}
+        onClose={() => setPendingRetention(null)}
+        title="Delete older memories now?"
+        subtitle={pendingRetention ? `${pendingRetention.count} unpinned ${pendingRetention.count === 1 ? "memory is" : "memories are"} older than ${pendingRetention.days} days and will be deleted now. It can't be undone.` : undefined}
+      >
+        <div className="mt-5 flex justify-end gap-2">
+          <Btn tone="ghost" onClick={() => setPendingRetention(null)}>
+            Cancel
+          </Btn>
+          <Btn
+            tone="rose"
+            onClick={() => {
+              if (pendingRetention) setRetention(pendingRetention.days);
+              setPendingRetention(null);
+            }}
+          >
+            Delete and turn on
           </Btn>
         </div>
       </Modal>

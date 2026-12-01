@@ -161,14 +161,15 @@ export function IdeaVault() {
 
 export function PrivacyVault() {
   const privacy = useStore((s) => s.privacy);
+  const privateMode = useStore((s) => s.privateMode);
   const permissions = useStore((s) => s.permissions);
   const custom = Object.values(permissions).some((p) => p.length > 1);
 
   const tiles = [
-    { icon: Lock, color: "#34d399", title: "Memory Access", value: privacy.memoryAccess },
-    { icon: UsersRound, color: "#c084fc", title: "Data Sharing", value: privacy.dataSharing ? "Family Circle" : "Off" },
+    { icon: Lock, color: "#34d399", title: "AI Memories", value: privateMode ? "Private Mode" : { all: "All", pinned: "Pinned only", none: "None" }[privacy.aiMemories] },
+    { icon: UsersRound, color: "#c084fc", title: "Google to AI", value: privacy.aiGoogle ? "On" : "Off" },
     { icon: UserRoundCheck, color: "#f472b6", title: "Agent Permissions", value: custom ? "Custom" : "Read only" },
-    { icon: Trash2, color: "#f4407f", title: "Auto Delete", value: `${privacy.autoDelete} days` },
+    { icon: Trash2, color: "#f4407f", title: "Auto Delete", value: privacy.retention ? `${privacy.retention} days` : "Off" },
   ];
 
   return (
@@ -212,7 +213,7 @@ function VaultShield() {
   return (
     <div className="relative hidden w-[6.4rem] shrink-0 place-items-center self-center sm:grid">
       <span className="absolute size-24 animate-glow rounded-full bg-nx-violet/35 blur-2xl" />
-      <svg viewBox="0 0 100 118" className="relative w-full overflow-visible" role="img" aria-label="Encrypted vault">
+      <svg viewBox="0 0 100 118" className="relative w-full overflow-visible" role="img" aria-label="Privacy shield">
         <defs>
           <linearGradient id="nx-shield" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="#d9b8ff" />
@@ -233,6 +234,7 @@ function VaultShield() {
 
 export function AutomationCard() {
   const workflows = useStore((s) => s.workflows);
+  const sample = useStore((s) => s.sample);
   const icons = [Smartphone, Monitor, Tablet];
   return (
     <Card delay={0.5} bodyClass="!flex-row gap-3 !p-3 max-sm:!flex-col">
@@ -241,7 +243,7 @@ export function AutomationCard() {
           <NumBadge n={9} tone="blue" />
           <div className="min-w-0">
             <h2 className="text-base leading-6 font-semibold">Automation Hub</h2>
-            <p className="-mt-0.5 text-[0.6875rem] leading-4 text-fg-3">Everything connected. Always synchronized.</p>
+            <p className="-mt-0.5 text-[0.6875rem] leading-4 text-fg-3">Connect apps and design workflows.</p>
           </div>
         </div>
         <DeviceScene />
@@ -256,10 +258,10 @@ export function AutomationCard() {
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[0.6875rem] leading-4 text-fg">{w.name}</span>
                 <span className="block truncate text-[0.625rem] text-fg-3" suppressHydrationWarning>
-                  Last run: {timeAgo(w.lastRun)}
+                  {sample ? `Last run: ${timeAgo(w.lastRun)}` : w.trigger}
                 </span>
               </span>
-              <span className={cn("text-[0.625rem] font-medium", w.enabled ? "text-nx-green" : "text-nx-amber")}>{w.enabled ? "Active" : "Idle"}</span>
+              <span className={cn("text-[0.625rem] font-medium", sample && w.enabled ? "text-nx-green" : "text-nx-amber")}>{!sample ? "Draft" : w.enabled ? "Active" : "Idle"}</span>
             </li>
           );
         })}

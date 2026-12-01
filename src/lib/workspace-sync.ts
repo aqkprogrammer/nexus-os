@@ -1,4 +1,6 @@
 import { weekKey, type ActivityEntry, type History } from "./activity";
+import { changes, mergeState } from "./merge";
+import { readPermissions, readPrivacy } from "./privacy";
 import { focusHours } from "./stats";
 import { emptyWorkspace, savedState, useStore, type Store } from "./store";
 
@@ -10,6 +12,8 @@ const KEEPALIVE_LIMIT = 60_000;
 
 let version = 0;
 let lastSaved = "";
+/** The last state this page and the server agreed on, which is what a merge compares both sides with. */
+let base: Record<string, unknown> = {};
 let saving = false;
 let warned = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -23,10 +27,25 @@ function later(ms: number) {
   timer = setTimeout(() => void saveWorkspace(), ms);
 }
 
+/** Settings saved by an older version may be missing choices or name ones that no longer exist. */
+const normal = (state: Partial<Store>): Partial<Store> => ({ ...state, privacy: readPrivacy(state.privacy), permissions: readPermissions(state.permissions) });
+
 function apply(state: Partial<Store>, next: number) {
-  useStore.setState(state);
+  useStore.setState(normal(state));
   version = next;
   lastSaved = snapshot();
+  base = JSON.parse(lastSaved) as Record<string, unknown>;
+}
+
+/** Keeps the edits made here and the ones saved elsewhere, then saves the result on top of the newer version. */
+function merge(state: Partial<Store>, next: number, from = base) {
+  // A saved workspace can lack a setting added since, so it falls back to what this page already has.
+  const theirs: Record<string, unknown> = { ...from, ...normal(state) };
+  const mine = JSON.parse(snapshot()) as Record<string, unknown>;
+  useStore.setState(mergeState(from, mine, theirs) as Partial<Store>);
+  version = next;
+  lastSaved = "";
+  base = theirs;
 }
 
 /** Returns false when the visitor is being sent to sign in. Throws if the workspace can't be read. */
@@ -45,6 +64,7 @@ export async function loadWorkspace() {
   } else {
     useStore.setState(emptyWorkspace());
     useStore.getState().setProfile({ name: saved.account.name });
+    base = JSON.parse(snapshot()) as Record<string, unknown>;
   }
   return true;
 }
@@ -68,7 +88,9 @@ async function save(keepalive: boolean) {
   try {
     // Activity and this week's focus hours travel with the save, so they land only if it does.
     const extra = JSON.stringify({ activity: outbox, focusWeek: { week: weekKey(Date.now()), hours: focusHours(events) } });
-    const request = `{"state":${body},"version":${version},${extra.slice(1, -1)}}`;
+    // Only what changed is sent, with what it changed from, so the server can merge even if this page is already gone.
+    const content = version ? JSON.stringify(changes(base, JSON.parse(body) as Record<string, unknown>)) : `{"state":${body}}`;
+    const request = `{${content.slice(1, -1)},"version":${version},${extra.slice(1, -1)}}`;
     const res = await fetch(ENDPOINT, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -80,13 +102,15 @@ async function save(keepalive: boolean) {
 
     const result = (await res.json()) as { state?: Partial<Store> | null; version: number };
     if (res.status === 409 && result.state) {
-      apply(result.state, result.version);
-      useStore.getState().toast("Your workspace changed somewhere else, so your last edit was replaced.", "warn");
+      merge(result.state, result.version);
     } else {
       version = result.version;
       if (res.status === 200) {
         lastSaved = body;
+        base = JSON.parse(body) as Record<string, unknown>;
         sent(outbox.add, outbox.remove);
+        // Someone else had saved too. Brings their changes in without touching edits made since this save was sent.
+        if (result.state) merge(result.state, result.version, base);
       }
     }
     warned = false;

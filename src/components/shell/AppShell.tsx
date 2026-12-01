@@ -36,6 +36,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         useStore.getState().settleRuns();
         useStore.getState().startWeek();
         useStore.getState().startDay();
+        useStore.getState().pruneMemories();
         const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
         if (timezone && useStore.getState().timezone !== timezone) useStore.setState({ timezone });
         setStatus("ready");

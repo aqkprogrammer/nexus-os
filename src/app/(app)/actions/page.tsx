@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Check, CheckCheck, Clock, Inbox, X } from "lucide-react";
 import { useState } from "react";
 import { Btn, Page, Pill, Segmented, enter } from "@/components/ui";
+import { approvalEffect } from "@/lib/approval";
 import { ACTION_ICONS, agentById } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { cn, timeAgo } from "@/lib/utils";
@@ -13,6 +14,7 @@ export default function ActionsPage() {
   const history = useStore((s) => s.history);
   const resolve = useStore((s) => s.resolveAction);
   const snooze = useStore((s) => s.snoozeAction);
+  const permissions = useStore((s) => s.permissions);
   const toast = useStore((s) => s.toast);
   const [tab, setTab] = useState<"pending" | "history">("pending");
   const [open, setOpen] = useState<string | null>(actions[0]?.id ?? null);
@@ -22,7 +24,7 @@ export default function ActionsPage() {
   return (
     <Page
       title="Actions"
-      subtitle="Everything your agents prepared. Nothing happens until you approve it."
+      subtitle="Everything your agents prepared, and what approving each one will do."
       actions={
         <>
           <Segmented
@@ -88,6 +90,13 @@ export default function ActionsPage() {
                             <div className="max-w-2xl">
                               <p className="text-sm leading-6 text-fg-2">{a.summary}</p>
                               <p className="mt-1 text-xs text-nx-lilac">{a.impact}</p>
+                              {a.result && (
+                                <pre aria-label="Agent result" className="nx-tile mt-2 max-h-72 overflow-y-auto px-3 py-2.5 font-sans text-[0.8125rem] leading-6 whitespace-pre-wrap text-fg">
+                                  {a.result}
+                                </pre>
+                              )}
+                              {!!a.tasks?.length && <p className="mt-2 text-xs text-fg-2">Suggested tasks: {a.tasks.join(", ")}</p>}
+                              <p className="mt-2 text-xs text-fg-3">{approvalEffect(a, permissions[a.agent].includes("write"))}</p>
                             </div>
                             <div className="flex flex-wrap gap-2">
                               <Btn size="sm" tone="ghost" onClick={() => snooze(a.id)}>

@@ -5,6 +5,7 @@ import { Paperclip, Pin, Plus, Search, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mascot } from "@/components/Mascot";
 import { Btn, Card, Modal, Page, Pill, Ring, Stat } from "@/components/ui";
+import { aiFetch } from "@/lib/ai-client";
 import { MEMORY_AREAS, MEMORY_ICONS, type MemoryArea, type MemoryType } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { cn, isStaticDemo, memoryWhen } from "@/lib/utils";
@@ -105,6 +106,7 @@ export default function BrainPage() {
       try {
         const form = new FormData();
         form.append("file", file);
+        await saveWorkspace();
         const res = await fetch("/api/uploads", { method: "POST", body: form });
         const data = (await res.json()) as { error?: string; fileId: string; read: boolean; memory: { title: string; detail: string; area: MemoryArea; type: MemoryType } };
         if (!res.ok) {
@@ -141,14 +143,7 @@ export default function BrainPage() {
     const controller = new AbortController();
     const t = setTimeout(async () => {
       try {
-        // Search reads saved memories, so a memory added a moment ago is saved first.
-        await saveWorkspace();
-        const res = await fetch("/api/memory/search", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ q: term }),
-          signal: controller.signal,
-        });
+        const res = await aiFetch("/api/memory/search", { q: term }, controller.signal);
         if (!res.ok) return setMeaning(null);
         const { matches } = (await res.json()) as { matches: { id: string }[] };
         setMeaning({ q: term, ids: matches.map((m) => m.id) });

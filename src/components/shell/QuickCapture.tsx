@@ -4,6 +4,7 @@ import { Mic } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Btn, Modal, Segmented } from "@/components/ui";
+import { aiFetch } from "@/lib/ai-client";
 import { guessCapture, type Capture, type CaptureKind } from "@/lib/capture";
 import { DAYS, type LifeArea, type MemoryArea } from "@/lib/data";
 import { useStore } from "@/lib/store";
@@ -33,11 +34,7 @@ const SAVED: Record<CaptureKind, { text: string; href: string }> = {
 async function sortNote(text: string): Promise<Capture> {
   if (!isStaticDemo) {
     try {
-      const res = await fetch("/api/capture", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, today: weekdayIndex() }),
-      });
+      const res = await aiFetch("/api/capture", { text, today: weekdayIndex() });
       if (res.ok) return ((await res.json()) as { capture: Capture }).capture;
     } catch {
       // Falls back to the rules below.

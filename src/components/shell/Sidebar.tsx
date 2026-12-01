@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
+  const sample = useStore((s) => s.sample);
+  const role = useStore((s) => s.profile.role);
   const pending = useStore((s) => s.actions.length);
   const memories = useStore((s) => s.memories.length);
   const [open, setOpen] = useState<string | null>(null);
@@ -106,7 +108,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <Crown className="size-7 animate-float-sm fill-nx-amber/30 text-nx-amber" strokeWidth={1.5} />
             <div className="text-[0.8125rem] leading-5">
               <div className="text-fg-3">Plan</div>
-              <div className="text-fg">Nexus Pro</div>
+              <div className="text-fg">{sample ? "Nexus Pro" : role}</div>
             </div>
           </div>
           <Link href="/settings#plan" onClick={onNavigate} className="nx-btn mt-2.5 h-8 w-full text-[0.8125rem]" data-tone="ghost">
@@ -116,10 +118,14 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <div className="nx-card px-4 py-3">
           <div className="flex justify-between text-xs text-fg-2">
             <span>AI Memory</span>
-            <span>{usedGb}%</span>
+            <span>{sample ? `${usedGb}%` : `${memories} saved`}</span>
           </div>
-          <Bar value={usedGb} className="mt-2.5" />
-          <div className="mt-2.5 text-[0.6875rem] text-fg-3">{usedGb} GB of 100 GB used</div>
+          {sample && (
+            <>
+              <Bar value={usedGb} className="mt-2.5" />
+              <div className="mt-2.5 text-[0.6875rem] text-fg-3">{usedGb} GB of 100 GB used</div>
+            </>
+          )}
         </div>
       </div>
     </aside>

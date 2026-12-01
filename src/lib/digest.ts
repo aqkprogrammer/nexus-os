@@ -45,6 +45,19 @@ const clock = (start: number) => {
 const list = (items: string[]) => items.map((i) => `• ${i}`).join("\n");
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+const DAILY_HOUR = 7;
+const WEEKLY_HOUR = 18;
+const SUNDAY = 6;
+
+/** Which summaries to send now. A job that runs once a day sends them on that run, whatever the user's hour. */
+export function dueSummaries(state: DigestState, local: LocalTime, onceADay: boolean): ("daily" | "weekly")[] {
+  const due = (hour: number) => onceADay || local.hour === hour;
+  const kinds: ("daily" | "weekly")[] = [];
+  if (state.prefs?.emailDigest && due(DAILY_HOUR)) kinds.push("daily");
+  if (state.prefs?.weeklyReview && local.weekday === SUNDAY && due(WEEKLY_HOUR)) kinds.push("weekly");
+  return kinds;
+}
+
 export function dailyDigest(state: DigestState, to: string, now: LocalTime, appUrl: string): Email {
   const name = state.profile?.name || "there";
   const open = (state.priorities ?? []).filter((p) => !p.done);
